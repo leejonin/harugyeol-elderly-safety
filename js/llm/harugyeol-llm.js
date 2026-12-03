@@ -7,6 +7,8 @@
 
   var DEFAULT_MODEL = "gpt-4o-mini";
   var DEFAULT_BASE_URL = "https://api.openai.com/v1";
+  var SERVER_URL = global.Harugyeol.Common.DEFAULT_LLM_SERVER_URL;
+  var SESSION_STORAGE_KEY = "harugyeol_llm_session";
   var LLM_CONFIG_STORAGE_KEY = "harugyeol_llm_config";
 
   var HARUGYEOL_ASSISTANT_SYSTEM =
@@ -71,79 +73,66 @@
     return parts.join("\n");
   }
 
-  /**
-   * @returns {{ apiKey: string, model: string, baseUrl: string, forceMock: boolean }}
-   */
+  /** 서버 주소·고정 모델·탭 단위 인증 세션만 읽습니다. API 키는 읽거나 저장하지 않습니다. */
   function getConfig() {
-    try {
-      var raw = global.localStorage.getItem(LLM_CONFIG_STORAGE_KEY);
-      if (!raw) {
-        return {
-          apiKey: "",
-          model: DEFAULT_MODEL,
-          baseUrl: DEFAULT_BASE_URL,
-          forceMock: false,
-        };
-      }
-      var c = JSON.parse(raw);
-      return {
-        apiKey: c.apiKey || "",
-        model: c.model || DEFAULT_MODEL,
-        baseUrl: c.baseUrl || DEFAULT_BASE_URL,
-        forceMock: !!c.forceMock,
-      };
-    } catch (e) {
-      return {
-        apiKey: "",
-        model: DEFAULT_MODEL,
-        baseUrl: DEFAULT_BASE_URL,
-        forceMock: false,
-      };
-    }
+    var c = {}, session = null;
+    try { c = JSON.parse(global.localStorage.getItem(LLM_CONFIG_STORAGE_KEY) || "{}") || {}; } catch (e) {}
+    try { session = JSON.parse(global.sessionStorage.getItem(SESSION_STORAGE_KEY) || "null"); } catch (e) {}
+    return {
+      model: DEFAULT_MODEL,
+      baseUrl: SERVER_URL,
+      sessionToken: session && session.expiresAt > Date.now() ? session.token : "",
+      forceMock: !!c.forceMock
+    };
   }
 
-  /**
-   * @param {Object} partial
-   */
+  /** 모의 응답 설정만 저장하며, 과거 브라우저 설정의 API 키 필드도 제거합니다. */
   function saveConfig(partial) {
     var current = getConfig();
-    var next = {
-      apiKey: partial.apiKey !== undefined ? partial.apiKey : current.apiKey,
-      model: partial.model !== undefined ? partial.model : current.model,
-      baseUrl: partial.baseUrl !== undefined ? partial.baseUrl : current.baseUrl,
-      forceMock:
-        partial.forceMock !== undefined ? partial.forceMock : current.forceMock,
-    };
-    global.localStorage.setItem(LLM_CONFIG_STORAGE_KEY, JSON.stringify(next));
+    global.localStorage.setItem(LLM_CONFIG_STORAGE_KEY, JSON.stringify({
+      forceMock: partial.forceMock !== undefined ? !!partial.forceMock : current.forceMock
+    }));
   }
 
+  /** 시연 접속 암호로 인증하고 1시간 이내의 세션을 현재 탭에만 저장합니다. */
+  function connect(code) {
+    if (!SERVER_URL) return Promise.reject(new Error("시연 서버가 아직 연결되지 않았습니다."));
+    return fetch(SERVER_URL + "/api/session", {
+      method: "POST", credentials: "omit",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: code })
+    }).then(function (res) {
+      return res.json().then(function (data) {
+        if (!res.ok) throw new Error(data.error || "시연 서버 인증에 실패했습니다.");
+        if (!data.token || !data.expiresAt) throw new Error("서버 인증 응답을 확인할 수 없습니다.");
+        global.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(data));
+        return data;
+      });
+    }).catch(function (err) {
+      throw new Error(err instanceof TypeError ? "시연 서버에 연결할 수 없습니다. 서버가 켜져 있는지 확인해 주세요." : err.message);
+    });
+  }
+
+  /** 현재 탭의 인증을 해제하고 서버 세션도 폐기합니다. 기존 UI 연결 함수명은 유지합니다. */
   function clearApiKey() {
-    saveConfig({ apiKey: "" });
+    var token = getConfig().sessionToken;
+    global.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    if (token && SERVER_URL) fetch(SERVER_URL + "/api/logout", {
+      method: "POST", credentials: "omit",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: "{}"
+    }).catch(function () {});
   }
 
-  /**
-   * @param {string} apiKey
-   * @returns {string}
-   */
-  function maskApiKey(apiKey) {
-    if (!apiKey || apiKey.length < 8) {
-      return "";
-    }
-    return "sk-…" + apiKey.slice(-4);
-  }
+  /** 기존 외부 호출 호환을 위해 키 원문을 노출하지 않는 표시만 반환합니다. */
+  function maskApiKey() { return "비공개"; }
 
-  /**
-   * @returns {{ mode: string, label: string }}
-   */
+  /** 로컬 세션 상태이며 실제 서버 가동 여부는 호출 시 확인합니다. */
   function getStatus() {
     var c = getConfig();
-    if (c.forceMock) {
-      return { mode: "mock", label: "목 모드" };
-    }
-    if (c.apiKey) {
-      return { mode: "openai", label: "GPT 연결됨" };
-    }
-    return { mode: "no_key", label: "키 미입력(목 응답)" };
+    if (c.forceMock) return { mode: "mock", label: "목 모드" };
+    if (c.sessionToken && SERVER_URL) return { mode: "openai", label: "서버 인증됨" };
+    return { mode: "no_key", label: "시연 서버 연결 필요" };
   }
 
   /**
@@ -211,7 +200,7 @@
     }
     return Promise.resolve({
       content:
-        "네, 말씀 잘 들었습니다. (목 모드) 상단 GPT 연결에서 API 키를 저장하면 GPT로 대화할 수 있습니다.",
+        "네, 말씀 잘 들었습니다. (목 모드) 설정에서 시연 접속 암호로 서버에 연결하면 AI와 대화할 수 있습니다.",
       isMock: true,
     });
   }
@@ -221,32 +210,15 @@
    * @returns {Promise<{content: string}>}
    */
   function chatCompletions(options) {
-    var base = (options.baseUrl || "").replace(/\/$/, "");
-    var url = base + "/chat/completions";
-    return fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + options.apiKey,
-      },
-      body: JSON.stringify({
-        model: options.model,
-        messages: options.messages,
-        temperature: 0.5,
-      }),
+    return fetch(SERVER_URL + "/api/chat", {
+      method: "POST", credentials: "omit",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + options.sessionToken },
+      body: JSON.stringify({ messages: options.messages })
     }).then(function (res) {
       return res.json().then(function (data) {
-        if (!res.ok) {
-          var msg =
-            (data.error && data.error.message) ||
-            "API 요청에 실패했습니다. (" + res.status + ")";
-          throw new Error(msg);
-        }
-        var content =
-          data.choices && data.choices[0] && data.choices[0].message
-            ? data.choices[0].message.content
-            : "";
-        return { content: content || "" };
+        if (res.status === 401 || res.status === 410) global.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+        if (!res.ok) throw new Error(data.error || "AI 서버 요청에 실패했습니다.");
+        return { content: data.content || "" };
       });
     });
   }
@@ -285,20 +257,29 @@
     }
 
     var config = getConfig();
-    var system = buildSystemPrompt(context || {});
-    var messages = [{ role: "system", content: system }].concat(history);
+    var system = buildSystemPrompt(context || {}).slice(0, 16000);
+    var remaining = 22000 - system.length;
+    var boundedHistory = [];
+    history.slice(-20).reverse().forEach(function (message) {
+      var content = String(message.content || "").slice(0, Math.min(2000, remaining));
+      if (content && remaining > 0) {
+        boundedHistory.unshift({ role: message.role, content: content });
+        remaining -= content.length;
+      }
+    });
+    var messages = [{ role: "system", content: system }].concat(boundedHistory);
 
-    if (config.forceMock || !config.apiKey) {
+    if (config.forceMock || !config.sessionToken || !SERVER_URL) {
       return mockChat(messages, context).then(function (mockResult) {
         return { content: mockResult.content, usedMock: true };
       });
     }
 
     return chatCompletions({
-      apiKey: config.apiKey,
+      sessionToken: config.sessionToken,
       baseUrl: config.baseUrl,
       model: config.model,
-      messages: messages,
+      messages: [messages[0]].concat(messages.slice(1).slice(-20)),
     })
       .then(function (result) {
         return { content: result.content, usedMock: false };
@@ -321,6 +302,7 @@
   global.Harugyeol.LLM = {
     DEFAULT_MODEL: DEFAULT_MODEL,
     DEFAULT_BASE_URL: DEFAULT_BASE_URL,
+    connect: connect,
     getConfig: getConfig,
     saveConfig: saveConfig,
     clearApiKey: clearApiKey,

@@ -197,11 +197,11 @@
       .join("; ");
   }
 
-  /** @type {RegExp} OpenAI API 키 형식 (sk- + 영문·숫자·._-) */
-  var API_KEY_PATTERN = /^sk-[A-Za-z0-9._-]+$/;
+  /** @type {RegExp} 시연 접속 암호 형식. OpenAI 키 입력은 허용하지 않습니다. */
+  var API_KEY_PATTERN = /^(?!sk-)[A-Za-z0-9_-]{16,128}$/;
 
   /**
-   * API 키 형식이 올바른지 확인합니다.
+   * 시연 접속 암호 형식이 올바른지 확인합니다.
    * @param {string} key
    * @returns {boolean}
    */
@@ -210,32 +210,16 @@
   }
 
   /**
-   * 입력 중 허용 문자만 남기고 sk- 접두 형태를 유지합니다.
+   * 접속 암호 앞뒤의 공백을 제거합니다.
    * @param {string} value
    * @returns {string}
    */
   function sanitizeApiKeyInput(value) {
-    var v = value.replace(/[^A-Za-z0-9._-]/g, "");
-    if (!v) {
-      return "";
-    }
-    if (v.startsWith("sk-")) {
-      return v;
-    }
-    if (v === "s" || v === "sk") {
-      return v;
-    }
-    if (v.startsWith("sk") && v.length > 2 && v[2] !== "-") {
-      return "sk-" + v.slice(2);
-    }
-    if (!v.startsWith("s")) {
-      return "";
-    }
-    return v;
+    return value.trim();
   }
 
   /**
-   * API 키 입력 필드에 실시간 필터를 연결합니다.
+   * 시연 접속 암호 입력 필드의 형식을 확인합니다.
    * @param {HTMLInputElement} inputEl
    */
   function bindApiKeyInput(inputEl) {
@@ -246,7 +230,7 @@
       }
       inputEl.setCustomValidity(
         cleaned && !isValidApiKey(cleaned) && cleaned.length > 3
-          ? "sk-로 시작하는 올바른 키 형식이 아닙니다."
+          ? "운영자가 전달한 시연 접속 암호를 입력하세요."
           : ""
       );
     });
@@ -418,7 +402,7 @@
       })
       .join("");
 
-    var masked = config.apiKey ? LLM.maskApiKey(config.apiKey) : "";
+    var masked = config.sessionToken ? "인증 완료 (이 탭에서만 유지)" : "";
     var elderName = elder ? elder.name : "대상자";
     var statusClass =
       status.mode === "openai"
@@ -436,20 +420,20 @@
     html += '<div class="form-group"><label for="elder-select">대화 대상</label>';
     html += '<select id="elder-select">' + elderOptions + "</select></div>";
     html += "<h3 class=\"gpt-chat-sidebar__title\">GPT 연결</h3>";
-    html += '<p class="muted gpt-chat-sidebar__hint">키는 이 브라우저에만 저장됩니다.</p>';
+    html += '<p class="muted gpt-chat-sidebar__hint">운영자가 전달한 시연 접속 암호로 연결하세요. AI 키는 운영자 PC의 서버에만 보관됩니다. 서버가 켜져 있어야 하며 접속은 최대 1시간 유지됩니다.</p>';
     if (masked) {
-      html += "<p class=\"gpt-chat-sidebar__key\">저장됨: " + Common.escapeHtml(masked) + "</p>";
+      html += "<p class=\"gpt-chat-sidebar__key\">연결 상태: " + Common.escapeHtml(masked) + "</p>";
     }
-    html += '<div class="form-group"><label for="api-key">API Key</label>';
+    html += '<div class="form-group"><label for="api-key">시연 접속 암호</label>';
     html +=
       '<input type="password" id="api-key" class="api-key-input" autocomplete="off" spellcheck="false" ' +
-      'placeholder="sk-..." pattern="sk-[A-Za-z0-9._-]+" ' +
-      'title="sk-로 시작, 영문·숫자·.(점)·_(밑줄)·-(하이픈)만 입력 가능" /></div>';
+      'placeholder="운영자가 전달한 접속 암호" ' +
+      'title="OpenAI 키가 아닌 시연 접속 암호를 입력하세요" /></div>';
     html +=
-      '<p class="muted gpt-chat-sidebar__hint">형식: sk- 로 시작 · 영문, 숫자, . _ - 만 허용</p>';
+      '<p class="muted gpt-chat-sidebar__hint">OpenAI API 키를 입력하지 마세요. 접속 암호는 저장하지 않습니다.</p>';
     html += '<div class="form-group"><label for="api-model">모델</label>';
     html +=
-      '<input type="text" id="api-model" value="' +
+      '<input type="text" id="api-model" readonly value="' +
       Common.escapeHtml(config.model || LLM.DEFAULT_MODEL) +
       '" /></div>';
     html +=
@@ -466,8 +450,8 @@
       ? '<p class="muted gpt-chat-sidebar__hint">브라우저의 기본 한국어 음성을 사용합니다.</p>'
       : '<p class="muted gpt-chat-sidebar__hint">이 브라우저는 음성 읽기를 지원하지 않습니다.</p>';
     html += '<div class="gpt-chat-sidebar__actions">';
-    html += '<button type="button" class="btn btn--small" id="btn-save-key">키 저장</button>';
-    html += '<button type="button" class="btn btn--secondary btn--small" id="btn-clear-key">키 삭제</button>';
+    html += '<button type="button" class="btn btn--small" id="btn-save-key">서버 연결</button>';
+    html += '<button type="button" class="btn btn--secondary btn--small" id="btn-clear-key">연결 해제</button>';
     html += "</div>";
     html += csvContextSidebarHtml();
     if (thread.lastSummary) {
@@ -528,7 +512,7 @@
     html += '<div class="gpt-chat-composer__box">';
     html += '<label class="sr-only" for="chat-input">메시지</label>';
     html +=
-      '<textarea id="chat-input" rows="1" placeholder="메시지를 입력하세요…"></textarea>';
+      '<textarea id="chat-input" maxlength="2000" rows="1" placeholder="메시지를 입력하세요…"></textarea>';
     html +=
       '<button type="button" class="gpt-chat-send" id="btn-send" aria-label="보내기">↑</button>';
     html += "</div>";
@@ -576,26 +560,20 @@
     bindMessageToolButtons(root, thread);
 
     document.getElementById("btn-save-key").addEventListener("click", function () {
-      var key = sanitizeApiKeyInput(apiKeyInput.value.trim());
-      if (key && !isValidApiKey(key)) {
-        alert(
-          "API 키는 sk- 로 시작해야 하며, 영문·숫자·.(점)·_(밑줄)·-(하이픈)만 사용할 수 있습니다."
-        );
-        apiKeyInput.focus();
-        return;
-      }
-      var model =
-        document.getElementById("api-model").value.trim() || LLM.DEFAULT_MODEL;
+      var code = sanitizeApiKeyInput(apiKeyInput.value);
       var forceMock = document.getElementById("force-mock").checked;
-      var prev = LLM.getConfig();
-      LLM.saveConfig({
-        apiKey: key || prev.apiKey,
-        model: model,
-        baseUrl: LLM.DEFAULT_BASE_URL,
-        forceMock: forceMock,
+      LLM.saveConfig({ forceMock: forceMock });
+      if (!code) { render(elderId); return; }
+      if (!isValidApiKey(code)) { alert("운영자가 전달한 시연 접속 암호를 입력하세요. OpenAI 키를 입력하지 마세요."); return; }
+      var button = document.getElementById("btn-save-key");
+      button.disabled = true;
+      LLM.connect(code).then(function () {
+        apiKeyInput.value = "";
+        render(elderId);
+      }).catch(function (err) {
+        button.disabled = false;
+        alert(err.message || "서버 연결에 실패했습니다.");
       });
-      apiKeyInput.value = "";
-      render(elderId);
     });
 
     document.getElementById("btn-clear-key").addEventListener("click", function () {
@@ -746,12 +724,12 @@
           if (isTtsEnabled()) {
             speakText(result.content);
           }
-          if (!cfg.apiKey && !cfg.forceMock && !summaryMode) {
+          if (!cfg.sessionToken && !cfg.forceMock && !summaryMode) {
             var meta = root.querySelector(".gpt-chat-composer__meta");
             if (meta && !meta.querySelector(".gpt-key-hint")) {
               var note = document.createElement("span");
               note.className = "muted gpt-key-hint";
-              note.textContent = " · GPT API 키를 설정에서 저장하세요";
+              note.textContent = " · 설정에서 시연 접속 암호로 서버에 연결하세요";
               meta.appendChild(note);
             }
           }

@@ -23,10 +23,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: 공개 웹 파일만 준비
+        run: |
+          mkdir _site
+          cp *.html .nojekyll _site/
+          cp -R css js date _site/
       - name: Pages 아티팩트 업로드
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
       - name: GitHub Pages 배포
         id: deployment
         uses: actions/deploy-pages@v4

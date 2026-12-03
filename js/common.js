@@ -8,6 +8,8 @@
   var SESSION_KEY = "harugyeol_session";
   var VIEW_PREFS_KEY = "harugyeol_view_prefs";
   var TEXT_SIZES = ["normal", "large", "xlarge"];
+  // 기능 10.1.1: 비밀키 없이 시연 서버 주소만 공개합니다.
+  var DEFAULT_LLM_SERVER_URL = "https://dining-pretty-favour-guided.trycloudflare.com";
 
   /**
    * 보기 설정(글자 크기·고대비)을 읽습니다.
@@ -419,17 +421,14 @@
    * @returns {string}
    */
   /**
-   * GPT API 키가 저장되어 있는지 확인합니다.
+   * 개별 키 또는 활성화된 기본 키가 있는지 확인합니다. 실제 API 인증 결과는 아닙니다.
    * @returns {boolean}
    */
   function isGptChatConfigured() {
     try {
-      var raw = global.localStorage.getItem("harugyeol_llm_config");
-      if (!raw) {
-        return false;
-      }
-      var c = JSON.parse(raw);
-      return !!(c.apiKey && !c.forceMock);
+      var c = JSON.parse(global.localStorage.getItem("harugyeol_llm_config") || "{}");
+      var session = JSON.parse(global.sessionStorage.getItem("harugyeol_llm_session") || "null");
+      return !!(!c.forceMock && DEFAULT_LLM_SERVER_URL && session && session.token && session.expiresAt > Date.now());
     } catch (e) {
       return false;
     }
@@ -688,6 +687,7 @@
 
   global.Harugyeol = global.Harugyeol || {};
   global.Harugyeol.Common = {
+    DEFAULT_LLM_SERVER_URL: DEFAULT_LLM_SERVER_URL,
     STATUS_MAP: STATUS_MAP,
     DELIVERY_LABELS: DELIVERY_LABELS,
     getQueryParam: getQueryParam,
