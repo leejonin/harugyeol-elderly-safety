@@ -493,7 +493,7 @@
       html += "<p>어르신과 편하게 대화하거나, 상태 요약을 요청할 수 있습니다.</p>";
       html +=
         '<p class="muted">예: 「10월 11일 생활패턴 분석 보고서」 — CSV 시연 보고서 미리보기·다운로드</p>';
-      html += '<p class="muted">☰ 설정에서 GPT API 키를 입력하세요.</p>';
+      html += '<p class="muted">☰ 설정에서 시연 접속 암호로 서버에 연결하세요.</p>';
       if (ChatCsvContext && ChatCsvContext.hasSnapshot()) {
         html +=
           '<p class="muted">CSV 시연·규칙 분석 요약이 대화 참고로 연결되어 있습니다.</p>';
