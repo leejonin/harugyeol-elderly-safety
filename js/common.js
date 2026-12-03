@@ -9,7 +9,7 @@
   var VIEW_PREFS_KEY = "harugyeol_view_prefs";
   var TEXT_SIZES = ["normal", "large", "xlarge"];
   // 기능 10.1.1: 비밀키 없이 시연 서버 주소만 공개합니다.
-  var DEFAULT_LLM_SERVER_URL = "https://dining-pretty-favour-guided.trycloudflare.com";
+  var DEFAULT_LLM_SERVER_URL = "https://fly-seemed-feelings-confirmed.trycloudflare.com";
 
   /**
    * 보기 설정(글자 크기·고대비)을 읽습니다.
